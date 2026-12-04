@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Website Page Screenshot",
+  "version": "1.0",
+  "description": "Captures a full-page screenshot of the current website.",
+  "permissions": ["activeTab", "scripting", "downloads"],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
