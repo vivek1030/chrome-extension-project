@@ -3,50 +3,89 @@
   window.__fullPageCaptureLoaded = true;
 
   let hiddenFixedElements = [];
+  let fixedElementsHidden = false;
+
+  function getPageMetrics() {
+    const docEl = document.documentElement;
+    const body = document.body;
+
+    return {
+      originalX: window.scrollX,
+      originalY: window.scrollY,
+      totalWidth: Math.max(docEl.scrollWidth, body ? body.scrollWidth : 0),
+      totalHeight: Math.max(docEl.scrollHeight, body ? body.scrollHeight : 0),
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      dpr: window.devicePixelRatio || 1
+    };
+  }
+
+  function hideFixedAndStickyElements() {
+    if (fixedElementsHidden) return;
+    fixedElementsHidden = true;
+
+    document.querySelectorAll("*").forEach((el) => {
+      const style = getComputedStyle(el);
+      if (
+        (style.position === "fixed" || style.position === "sticky") &&
+        style.visibility !== "hidden"
+      ) {
+        hiddenFixedElements.push({
+          el,
+          value: el.style.getPropertyValue("visibility"),
+          priority: el.style.getPropertyPriority("visibility")
+        });
+        el.style.setProperty("visibility", "hidden", "important");
+      }
+    });
+  }
+
+  function restoreFixedElements() {
+    hiddenFixedElements.forEach(({ el, value, priority }) => {
+      if (value) {
+        el.style.setProperty("visibility", value, priority);
+      } else {
+        el.style.removeProperty("visibility");
+      }
+    });
+    hiddenFixedElements = [];
+    fixedElementsHidden = false;
+  }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === "INIT") {
-      const originalY = window.scrollY;
-      const totalWidth = Math.max(
-        document.documentElement.scrollWidth,
-        document.body.scrollWidth
-      );
-      const totalHeight = Math.max(
-        document.documentElement.scrollHeight,
-        document.body.scrollHeight
-      );
-      const viewportHeight = window.innerHeight;
-      const dpr = window.devicePixelRatio || 1;
-
-      sendResponse({ originalY, totalWidth, totalHeight, viewportHeight, dpr });
+      sendResponse(getPageMetrics());
+      return false;
     }
 
     if (msg.action === "SCROLL_TO") {
-      window.scrollTo(0, msg.y);
+      const targetX = msg.x ?? 0;
+      const targetY = msg.y ?? 0;
 
-      // Hide fixed/sticky navbars after top slice so they don't duplicate
-      if (msg.y > 0 && hiddenFixedElements.length === 0) {
-        document.querySelectorAll("*").forEach((el) => {
-          const style = getComputedStyle(el);
-          if (style.position === "fixed" || style.position === "sticky") {
-            hiddenFixedElements.push({ el, visibility: el.style.visibility });
-            el.style.visibility = "hidden";
-          }
-        });
+      // Force instant scrolling so CSS `scroll-behavior: smooth` cannot misalign slices.
+      window.scrollTo({ left: targetX, top: targetY, behavior: "instant" });
+
+      if (msg.hideFixed) {
+        hideFixedAndStickyElements();
       }
 
-      sendResponse(window.scrollY);
+      requestAnimationFrame(() => {
+        sendResponse({ x: window.scrollX, y: window.scrollY });
+      });
+      return true;
     }
 
     if (msg.action === "RESTORE") {
-      hiddenFixedElements.forEach(({ el, visibility }) => {
-        el.style.visibility = visibility;
+      restoreFixedElements();
+      window.scrollTo({
+        left: msg.originalX ?? 0,
+        top: msg.originalY ?? 0,
+        behavior: "instant"
       });
-      hiddenFixedElements = [];
-      window.scrollTo(0, msg.originalY);
       sendResponse(true);
+      return false;
     }
 
-    return true;
+    return false;
   });
 })();
